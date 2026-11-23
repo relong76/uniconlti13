@@ -19,6 +19,7 @@ import net.unicon.lti.service.app.APIJWTService;
 import net.unicon.lti.service.lti.DeepLinkService;
 import net.unicon.lti.service.lti.LTIDataService;
 import net.unicon.lti.service.lti.LTIJWTService;
+import net.unicon.lti.service.lti.NoticeService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,7 +44,7 @@ class LaunchEndpointMethodsTest {
     void setUp() {
         LTIDataService ltiDataService = mock(LTIDataService.class);
         LTI3Controller lti3Controller = new LTI3Controller(mock(LTIJWTService.class), mock(APIJWTService.class),
-                mock(LtiLinkRepository.class), ltiDataService, mock(DeepLinkService.class), mock(LtiContextRepository.class));
+                mock(LtiLinkRepository.class), ltiDataService, mock(DeepLinkService.class), mock(LtiContextRepository.class), mock(NoticeService.class));
         OIDCController oidcController = new OIDCController(mock(PlatformDeploymentRepository.class), ltiDataService);
 
         mockMvc = MockMvcBuilders.standaloneSetup(lti3Controller, oidcController).build();

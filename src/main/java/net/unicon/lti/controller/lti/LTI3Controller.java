@@ -30,6 +30,7 @@ import net.unicon.lti.service.app.APIJWTService;
 import net.unicon.lti.service.lti.DeepLinkService;
 import net.unicon.lti.service.lti.LTIDataService;
 import net.unicon.lti.service.lti.LTIJWTService;
+import net.unicon.lti.service.lti.NoticeService;
 import net.unicon.lti.utils.DemoAudience;
 import net.unicon.lti.utils.LtiStrings;
 import net.unicon.lti.utils.TextConstants;
@@ -46,6 +47,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * This LTI 3 redirect controller will retrieve the LTI3 requests and redirect them to the right page.
@@ -69,6 +71,8 @@ public class LTI3Controller {
     private final DeepLinkService deepLinkService;
 
     private final LtiContextRepository ltiContextRepository;
+
+    private final NoticeService noticeService;
 
     @RequestMapping(value = {"", "/"}, method = {RequestMethod.GET, RequestMethod.POST})
     public String lti3(HttpServletRequest req, Model model) throws DataServiceException, ConnectionException {
@@ -114,6 +118,10 @@ public class LTI3Controller {
             }
 
             List<PlatformDeployment> platformDeployment = ltiDataService.getRepos().platformDeploymentRepository.findByIssAndClientIdAndDeploymentId(iss, clientId, ltiDeploymentId);
+            if (platformDeployment.isEmpty()) {
+                // not registered yet (see LTI3Request); every deployment of a platform shares its OIDC endpoint
+                platformDeployment = ltiDataService.getRepos().platformDeploymentRepository.findByIssAndClientId(iss, clientId);
+            }
             if (!platformDeployment.isEmpty()) {
                 model.addAttribute("oidc_authorization_uri", platformDeployment.get(0).getOidcEndpoint());
             } else {
@@ -189,6 +197,7 @@ public class LTI3Controller {
                 model.addAttribute(TextConstants.ERROR, "Invalid Deployment Id");
                 return TextConstants.LTI3ERROR;
             }
+            registerNoticeHandlers(lti3Request);
             //We add the request to the model so it can be displayed. But, in a real application, we would start
             // processing it here to generate the right answer.
             if (ltiDataService.getDemoMode()) {
@@ -242,6 +251,28 @@ public class LTI3Controller {
         } catch (IOException e) {
             model.addAttribute(TextConstants.ERROR, e.getMessage());
             return TextConstants.LTI3ERROR;
+        }
+    }
+
+
+    // if the platform offers course copy notices on this launch, register this tool's handler
+    // for them (in the background, and only once per deployment); never fails the launch
+    void registerNoticeHandlers(LTI3Request lti3Request) {
+        try {
+            if (!(lti3Request.getJws().getPayload().get(LtiStrings.LTI_PLATFORM_NOTIFICATION_SERVICE) instanceof Map<?, ?> pnsClaim)) {
+                return;
+            }
+
+            List<PlatformDeployment> platformDeployments = ltiDataService.getRepos().platformDeploymentRepository
+                .findByIssAndClientIdAndDeploymentId(lti3Request.getIss(), lti3Request.getAud(), lti3Request.getLtiDeploymentId());
+
+            if (platformDeployments.size() == 1) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> claim = (Map<String, Object>) pnsClaim;
+                noticeService.registerContextCopyHandler(platformDeployments.get(0).getKeyId(), claim);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Couldn't start the notice handler registration", e);
         }
     }
 
